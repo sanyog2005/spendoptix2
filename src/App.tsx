@@ -5,6 +5,8 @@ import { AGE_LABELS, INCOME_LABELS } from "./data/types.ts"
 import { TEST_BRIEF, parseBrief } from "./lib/brief.ts"
 import { largestRemainder } from "./lib/counts.ts"
 import { formatFull, formatInr, formatPeople, formatPct } from "./lib/format.ts"
+import { ChatWidget } from "./ChatWidget.tsx"
+import { PlanScreen } from "./PlanScreen.tsx"
 import {
   AFFINITIES,
   AGES,
@@ -21,6 +23,7 @@ import {
   heldThatFit,
   loosenHint,
   results,
+  score,
   type Scored,
 } from "./lib/query.ts"
 
@@ -68,12 +71,15 @@ export default function App() {
   const [draft, setDraft] = useState<Filters>(OPEN_FILTERS)
   const [applied, setApplied] = useState<Filters>(OPEN_FILTERS)
   const [brief, setBrief] = useState(TEST_BRIEF)
+  const [briefNote, setBriefNote] = useState("")
+  const [readingBrief, setReadingBrief] = useState(false)
   const [includeHeld, setIncludeHeld] = useState(false)
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({
     key: "filtered",
     dir: "desc",
   })
   const [openId, setOpenId] = useState<string | null>(null)
+  const [view, setView] = useState<"explorer" | "plan">("explorer")
   const [budget, setBudget] = useState("")
   const [shortlist, setShortlist] = useState<string[]>(() => {
     try {
@@ -112,11 +118,30 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey)
   }, [openId])
 
-  function applyBrief() {
-    const next = parseBrief(brief)
-    setDraft(next)
-    setApplied(next)
-    setSort({ key: "filtered", dir: "desc" })
+  async function applyBrief() {
+    setReadingBrief(true)
+    setBriefNote("")
+    try {
+      const response = await fetch("/api/brief", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: brief }),
+      })
+      const payload = (await response.json()) as { filters?: Filters; error?: string }
+      if (!response.ok || !payload.filters) throw new Error(payload.error || "No filters")
+      setDraft(payload.filters)
+      setApplied(payload.filters)
+      setBriefNote("Filters were read from your sentence.")
+    } catch (caught) {
+      const next = parseBrief(brief)
+      setDraft(next)
+      setApplied(next)
+      const detail = caught instanceof Error ? caught.message : "The model did not answer"
+      setBriefNote(`${detail} The built-in reader was used instead.`)
+    } finally {
+      setReadingBrief(false)
+      setSort({ key: "filtered", dir: "desc" })
+    }
   }
 
   function clearAll() {
@@ -174,7 +199,28 @@ export default function App() {
   }
 
   const shortRows = rows.filter((row) => shortlist.includes(row.property.id))
+  const planRows = shortlist.flatMap((id) => {
+    const visible = rows.find((row) => row.property.id === id)
+    if (visible) return [visible]
+    const property = PROPERTIES.find((item) => item.id === id)
+    return property ? [score(property, OPEN_FILTERS)] : []
+  })
   const empty = loosenHint(applied, includeHeld)
+
+  if (view === "plan") {
+    return (
+      <>
+        <PlanScreen
+          rows={planRows}
+          budget={budget}
+          onBudget={setBudget}
+          onRemove={(id) => setShortlist((current) => current.filter((item) => item !== id))}
+          onBack={() => setView("explorer")}
+        />
+        <ChatWidget />
+      </>
+    )
+  }
 
   return (
     <div className="app">
@@ -208,16 +254,17 @@ export default function App() {
           value={brief}
           onChange={(event) => setBrief(event.target.value)}
           aria-label="Paste a brief"
-          placeholder="Paste a brief. Example: women 25–34, metros, Hindi and English, premium video, under ₹250."
+          placeholder="Write the brief in your own words. Example: ladies in their late twenties in big cities, Hindi and English video on TV, under 250 rupees."
         />
         <div className="brief-actions">
-          <button className="primary" type="button" onClick={applyBrief}>
-            Read the brief
+          <button className="primary" type="button" onClick={() => void applyBrief()} disabled={readingBrief}>
+            {readingBrief ? "Reading…" : "Read the brief"}
           </button>
           <button type="button" onClick={() => setBrief(TEST_BRIEF)}>
             Use the test brief
           </button>
         </div>
+        {briefNote ? <p className="hint brief-note">{briefNote}</p> : null}
       </section>
 
       <div className="layout">
@@ -387,6 +434,14 @@ export default function App() {
               <button type="button" onClick={() => exportRows(shortRows)} disabled={shortRows.length === 0}>
                 Export shortlist ({shortlist.length})
               </button>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => setView("plan")}
+                disabled={shortlist.length === 0}
+              >
+                View shortlist ({shortlist.length})
+              </button>
               <label className="check">
                 <input
                   type="checkbox"
@@ -505,6 +560,7 @@ export default function App() {
         </section>
       </div>
 
+      <ChatWidget />
       {open ? (
         <Drawer
           row={open}
