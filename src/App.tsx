@@ -400,7 +400,7 @@ export default function App() {
 
           <AppliedChips filters={applied} />
 
-          {isTestBrief(applied) ? (
+          {isTestBrief(applied) && rows.length > 0 ? (
             <div className="rank-note">
               <p>
                 Sorted by women 25–34 in the top 8 metros. JioHotstar leads because the base is
@@ -435,7 +435,7 @@ export default function App() {
                     <SortHead label="Planning CPM" column="cpm" sort={sort} onSort={onSort} />
                     <SortHead label="Floor CPM" column="floor" sort={sort} onSort={onSort} />
                     <SortHead label="India reach" column="india" sort={sort} onSort={onSort} />
-                    <SortHead label="In these filters" column="filtered" sort={sort} onSort={onSort} />
+                    <SortHead label="Monthly reach" column="filtered" sort={sort} onSort={onSort} />
                     <SortHead label="Female" column="female" sort={sort} onSort={onSort} />
                     <SortHead label="25–34" column="age" sort={sort} onSort={onSort} />
                     <SortHead label="Metro" column="metro" sort={sort} onSort={onSort} />
@@ -451,7 +451,12 @@ export default function App() {
                       <tr
                         key={row.property.id}
                         className={row.property.status === "held_out" ? "held" : undefined}
+                        tabIndex={0}
+                        aria-label={row.property.name}
                         onClick={() => setOpenId(row.property.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") setOpenId(row.property.id)
+                        }}
                       >
                         <td>
                           <span className="name">{row.property.name}</span>
@@ -471,7 +476,12 @@ export default function App() {
                           ))}
                         </td>
                         <td>{row.floorLabel}</td>
-                        <td>{formatPeople(row.indiaReach)}</td>
+                        <td>
+                          {formatPeople(row.indiaReach)}
+                          {row.screenReach !== row.indiaReach ? (
+                            <span className="sub">This screen {formatPeople(row.screenReach)}</span>
+                          ) : null}
+                        </td>
                         <td className="reach-cell">
                           {formatPeople(row.filteredReach)}
                           <div className="meter" title="Share of India reach inside the filters">
